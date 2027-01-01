@@ -1,0 +1,42 @@
+name: Publication privacy
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: ['**']
+    tags: ['**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publication-privacy:
+    if: github.event_name != 'push' || github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # A PR must not be able to edit the guard, its identity list or its Node version, so they come from the base commit.
+      - name: Checkout publication guard from the base branch
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .publication-guard
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ${{ github.event_name == 'pull_request' && '.publication-guard/.node-version' || '.node-version' }}
+      - name: Test publication identity guard
+        env:
+          GUARD_DIR: ${{ github.event_name == 'pull_request' && '.publication-guard' || '.' }}
+        run: node --test "$GUARD_DIR/scripts/validate-git-identities.test.mjs" "$GUARD_DIR/scripts/fetch-git-event-objects.test.mjs"
+      - name: Check incoming commits and squash metadata
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GUARD_DIR: ${{ github.event_name == 'pull_request' && '.publication-guard' || '.' }}
+        run: node "$GUARD_DIR/scripts/check-publication-event.mjs"
